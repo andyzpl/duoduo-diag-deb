@@ -8,7 +8,7 @@ TWEAK_NAME = DuoduoDiag
 DuoduoDiag_FILES = DDSettings.xm DDFeatures.xm DDMenu.m
 DuoduoDiag_CCFLAGS = -std=c++11
 DuoduoDiag_USE_MODULES = 0
-DuoduoDiag_FRAMEWORKS = UIKit Security Foundation
+DuoduoDiag_FRAMEWORKS = UIKit CoreGraphics Security Foundation
 DuoduoDiag_CFLAGS = -fobjc-arc -Wno-unused-parameter
 DuoduoDiag_LDFLAGS = -fuse-ld=lld
 
