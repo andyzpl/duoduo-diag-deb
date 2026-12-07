@@ -15,7 +15,7 @@ jobs:
       - name: Install build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y git clang lld lzma fakeroot dpkg-dev libxml2-utils libplist-dev libssl-dev
+          sudo apt-get install -y git clang lld llvm perl lzma fakeroot dpkg-dev libxml2-utils libplist-dev libssl-dev
           git clone https://github.com/ProcursusTeam/ldid.git /tmp/ldid-src
           make -C /tmp/ldid-src
           sudo cp /tmp/ldid-src/ldid /usr/local/bin/ldid
@@ -47,14 +47,22 @@ jobs:
 
       - name: Build package
         run: |
-          cd $GITHUB_WORKSPACE
-          make clean || true
-          make package DEBUG=0 FINALPACKAGE=1
+          SOURCE="$GITHUB_WORKSPACE"
+          if [ -f "$SOURCE/ios-tweak/Makefile" ]; then SOURCE="$SOURCE/ios-tweak"; fi
+          test -f "$SOURCE/Makefile"
+          echo "TWEAK_SOURCE=$SOURCE" >> "$GITHUB_ENV"
+          cd "$SOURCE"
+          SDK=$(find "$THEOS/sdks" -maxdepth 1 -name 'iPhoneOS*.sdk' -printf '%f\n' | sort -V | tail -1)
+          test -n "$SDK"
+          SDK_VERSION=${SDK#iPhoneOS}
+          SDK_VERSION=${SDK_VERSION%.sdk}
+          make clean
+          make package DEBUG=0 FINALPACKAGE=1 TARGET="iphone:clang:$SDK_VERSION:13.0"
 
       - name: Collect artifact
         run: |
           mkdir -p out
-          cp packages/*.deb out/ 2>/dev/null || true
+          cp "$TWEAK_SOURCE"/packages/*.deb out/
           ls -la out
           test -n "$(find out -name '*.deb' -print -quit)" || { echo "no deb produced"; exit 1; }
 

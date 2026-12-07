@@ -1,8 +1,8 @@
 Package: com.yg.duoduodiag
 Name: DuoduoDiag
-Version: 0.0.2
+Version: 0.1.0~dev1
 Architecture: iphoneos-arm
-Description: Runtime diagnostics + official-app integrity check for com.aimi.store. Detects decrypted binary, invalid signature, injected dylibs, jailbreak markers; writes /var/mobile/Documents/duoduo_official_check.txt.
+Description: Embedded settings, search sorting, existing plaintext search fields and diagnostic sharing for com.aimi.store. Development build; device acceptance pending.
 Maintainer: YG
 Author: YG
 Section: Tweaks

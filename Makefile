@@ -5,7 +5,8 @@ INSTALL_TARGET_PROCESSES = AMStation
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = DuoduoDiag
-DuoduoDiag_FILES = Tweak.xm
+DuoduoDiag_FILES = DDSettings.xm DDFeatures.xm DDMenu.m
+DuoduoDiag_CCFLAGS = -std=c++11
 DuoduoDiag_USE_MODULES = 0
 DuoduoDiag_FRAMEWORKS = UIKit Security Foundation
 DuoduoDiag_CFLAGS = -fobjc-arc -Wno-unused-parameter

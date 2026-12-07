@@ -1,0 +1,132 @@
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#include <cmath>
+#import "DDPreferences.h"
+#import "DDMenu.h"
+
+static NSArray *DDSettingKeys(void) {
+    return @[@"hideAds", @"plainSearch", @"sortSearch", @"sortByCode"];
+}
+static NSArray *DDSettingTitles(void) {
+    return @[@"隐藏首页／搜索广告", @"搜索显示完整信息", @"搜索排序", @"按取件码排序（关闭按时间）", @"首页菜单", @"我的页面菜单", @"导出诊断"];
+}
+static BOOL DDMainSettings(id object) {
+    SEL sel=NSSelectorFromString(@"isMainSettingPage");
+    return [object respondsToSelector:sel] && ((BOOL(*)(id,SEL))objc_msgSend)(object,sel);
+}
+@interface DDPreferenceSwitch : UISwitch
+@property(nonatomic,copy) NSString *preferenceKey;
+@end
+@implementation DDPreferenceSwitch
+- (instancetype)initWithFrame:(CGRect)frame {
+    self=[super initWithFrame:frame];
+    if(self) [self addTarget:self action:@selector(ddChanged:) forControlEvents:UIControlEventValueChanged];
+    return self;
+}
+- (void)ddChanged:(UISwitch *)sender { DDSetEnabled(self.preferenceKey,sender.on); }
+@end
+
+static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
+    UIActivityIndicatorView *spinner=[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    spinner.center=presenter.view.center;
+    [presenter.view addSubview:spinner]; [spinner startAnimating];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        NSDictionary *info=[NSBundle mainBundle].infoDictionary;
+        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev", @"generatedAt":[[NSDate date] description],
+            @"appVersion":info[@"CFBundleShortVersionString"]?:@"?", @"appBuild":info[@"CFBundleVersion"]?:@"?",
+            @"bundle":info[@"CFBundleIdentifier"]?:@"?", @"systemVersion":[UIDevice currentDevice].systemVersion,
+            @"note":@"Static hook candidates; device acceptance pending. No customer data, tokens or raw network responses included."} mutableCopy];
+        NSMutableDictionary *settings=[NSMutableDictionary dictionary];
+        for(NSString *key in DDSettingKeys()) settings[key]=@(DDEnabled(key));
+        report[@"settings"]=settings;
+        NSMutableDictionary *hooks=[NSMutableDictionary dictionary];
+        NSDictionary *candidates=@{@"AMYZSettingViewController":@"setupDataSource", @"AMYZPackageSearchResponseModel":@"items",
+            @"AMXNSearchPhoneItem":@"desensitizeMobile", @"AMYZPackageSearchViewController":@"topBannerEnable"};
+        for(NSString *name in candidates) hooks[name]=@([NSClassFromString(name) instancesRespondToSelector:NSSelectorFromString(candidates[name])]);
+        report[@"availableSelectors"]=hooks;
+        NSError *error=nil;
+        NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:&error];
+        NSURL *directory=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES] URLByAppendingPathComponent:[NSUUID UUID].UUIDString isDirectory:YES];
+        [[NSFileManager defaultManager] createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&error];
+        NSURL *file=[directory URLByAppendingPathComponent:@"duoduo-diagnostics.json"];
+        BOOL success=data && [data writeToURL:file options:NSDataWritingAtomic error:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [spinner removeFromSuperview];
+            if(!success) {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"导出失败" message:@"请检查设备剩余空间，再点击导出。" preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+                [presenter presentViewController:alert animated:!UIAccessibilityIsReduceMotionEnabled() completion:nil]; return;
+            }
+            UIActivityViewController *share=[[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
+            share.popoverPresentationController.sourceView=anchor?:presenter.view;
+            share.popoverPresentationController.sourceRect=anchor?anchor.bounds:CGRectMake(CGRectGetMidX(presenter.view.bounds),CGRectGetMidY(presenter.view.bounds),1,1);
+            share.completionWithItemsHandler=^(UIActivityType type, BOOL completed, NSArray *items, NSError *err){
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{ [[NSFileManager defaultManager] removeItemAtURL:directory error:nil]; });
+            };
+            [presenter presentViewController:share animated:!UIAccessibilityIsReduceMotionEnabled() completion:nil];
+        });
+    });
+}
+
+%hook AMYZSettingViewController
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view {
+    NSInteger original=%orig;
+    return DDMainSettings(self)?original+1:original;
+}
+- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
+    NSInteger count=[[self valueForKey:@"sections"] count];
+    if(DDMainSettings(self) && section==count) return DDSettingTitles().count;
+    return %orig;
+}
+- (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
+    NSInteger count=[[self valueForKey:@"sections"] count];
+    if(!DDMainSettings(self) || path.section!=count) return %orig;
+    [view registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"DDPluginSetting"];
+    UICollectionViewCell *cell=[view dequeueReusableCellWithReuseIdentifier:@"DDPluginSetting" forIndexPath:path];
+    for(UIView *v in cell.contentView.subviews) [v removeFromSuperview];
+    cell.contentView.backgroundColor=[UIColor secondarySystemGroupedBackgroundColor];
+    UILabel *title=[UILabel new]; title.translatesAutoresizingMaskIntoConstraints=NO;
+    title.text=DDSettingTitles()[path.item]; title.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    title.adjustsFontForContentSizeCategory=YES; title.numberOfLines=0; title.textColor=[UIColor labelColor];
+    [cell.contentView addSubview:title];
+    CGFloat trailing=16;
+    if(path.item<DDSettingKeys().count) {
+        DDPreferenceSwitch *toggle=[[DDPreferenceSwitch alloc] initWithFrame:CGRectZero];
+        toggle.translatesAutoresizingMaskIntoConstraints=NO; toggle.preferenceKey=DDSettingKeys()[path.item];
+        toggle.on=DDEnabled(toggle.preferenceKey); toggle.accessibilityLabel=title.text;
+        [cell.contentView addSubview:toggle];
+        [NSLayoutConstraint activateConstraints:@[[toggle.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16], [toggle.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor]]];
+        trailing=84;
+    }
+    [NSLayoutConstraint activateConstraints:@[[title.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16], [title.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-trailing], [title.centerYAnchor constraintEqualToAnchor:cell.contentView.centerYAnchor]]];
+    cell.accessibilityLabel=title.text;
+    cell.accessibilityTraits=UIAccessibilityTraitNone;
+    if(path.item>=4) cell.accessibilityTraits=UIAccessibilityTraitButton;
+    return cell;
+}
+- (CGSize)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)path {
+    NSInteger count=[[self valueForKey:@"sections"] count];
+    if(DDMainSettings(self) && path.section==count) {
+        CGFloat height=MAX(56,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight)*3+16);
+        return CGSizeMake(MAX(1,view.bounds.size.width-view.adjustedContentInset.left-view.adjustedContentInset.right),height);
+    }
+    return %orig;
+}
+- (UIEdgeInsets)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout insetForSectionAtIndex:(NSInteger)section {
+    if(DDMainSettings(self) && section==[[self valueForKey:@"sections"] count]) return UIEdgeInsetsMake(16,0,16,0);
+    return %orig;
+}
+- (void)collectionView:(UICollectionView *)view didSelectItemAtIndexPath:(NSIndexPath *)path {
+    if(DDMainSettings(self) && path.section==[[self valueForKey:@"sections"] count]) {
+        if(path.item==4 || path.item==5) {
+            DDMenuController *menu=[[DDMenuController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            menu.scope=path.item==4?@"home":@"mine";
+            [[(UIViewController *)self navigationController] pushViewController:menu animated:!UIAccessibilityIsReduceMotionEnabled()];
+        }
+        else if(path.item==6) DDShareDiagnostics((UIViewController *)self,[view cellForItemAtIndexPath:path]);
+        else { NSString *key=DDSettingKeys()[path.item]; DDSetEnabled(key,!DDEnabled(key)); [view reloadItemsAtIndexPaths:@[path]]; }
+        return;
+    }
+    %orig;
+}
+%end
