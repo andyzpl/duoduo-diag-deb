@@ -10,10 +10,6 @@ static NSArray *DDSettingKeys(void) {
 static NSArray *DDSettingTitles(void) {
     return @[@"隐藏首页／搜索广告", @"搜索显示完整信息", @"搜索排序", @"按取件码排序（关闭按时间）", @"首页菜单", @"我的页面菜单", @"导出诊断"];
 }
-static BOOL DDMainSettings(id object) {
-    SEL sel=NSSelectorFromString(@"isMainSettingPage");
-    return [object respondsToSelector:sel] && ((BOOL(*)(id,SEL))objc_msgSend)(object,sel);
-}
 @interface DDPreferenceSwitch : UISwitch
 @property(nonatomic,copy) NSString *preferenceKey;
 @end
@@ -113,11 +109,11 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     return %orig;
 }
 - (UIEdgeInsets)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout insetForSectionAtIndex:(NSInteger)section {
-    if(DDMainSettings(self) && section==[[(id)self valueForKey:@"sections"] count]) return UIEdgeInsetsMake(16,0,16,0);
+    if(section==[[(id)self valueForKey:@"sections"] count]) return UIEdgeInsetsMake(16,0,16,0);
     return %orig;
 }
 - (void)collectionView:(UICollectionView *)view didSelectItemAtIndexPath:(NSIndexPath *)path {
-    if(DDMainSettings(self) && path.section==[[(id)self valueForKey:@"sections"] count]) {
+    if(path.section==[[(id)self valueForKey:@"sections"] count]) {
         if(path.item==4 || path.item==5) {
             DDMenuController *menu=[[DDMenuController alloc] initWithStyle:UITableViewStyleInsetGrouped];
             menu.scope=path.item==4?@"home":@"mine";
