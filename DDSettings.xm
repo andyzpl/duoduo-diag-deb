@@ -74,12 +74,12 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     return DDMainSettings(self)?original+1:original;
 }
 - (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
-    NSInteger count=[[self valueForKey:@"sections"] count];
+    NSInteger count=[[(id)self valueForKey:@"sections"] count];
     if(DDMainSettings(self) && section==count) return DDSettingTitles().count;
     return %orig;
 }
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
-    NSInteger count=[[self valueForKey:@"sections"] count];
+    NSInteger count=[[(id)self valueForKey:@"sections"] count];
     if(!DDMainSettings(self) || path.section!=count) return %orig;
     [view registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"DDPluginSetting"];
     UICollectionViewCell *cell=[view dequeueReusableCellWithReuseIdentifier:@"DDPluginSetting" forIndexPath:path];
@@ -105,7 +105,7 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     return cell;
 }
 - (CGSize)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)path {
-    NSInteger count=[[self valueForKey:@"sections"] count];
+    NSInteger count=[[(id)self valueForKey:@"sections"] count];
     if(DDMainSettings(self) && path.section==count) {
         CGFloat height=MAX(56,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight)*3+16);
         return CGSizeMake(MAX(1,view.bounds.size.width-view.adjustedContentInset.left-view.adjustedContentInset.right),height);
@@ -113,11 +113,11 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     return %orig;
 }
 - (UIEdgeInsets)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout insetForSectionAtIndex:(NSInteger)section {
-    if(DDMainSettings(self) && section==[[self valueForKey:@"sections"] count]) return UIEdgeInsetsMake(16,0,16,0);
+    if(DDMainSettings(self) && section==[[(id)self valueForKey:@"sections"] count]) return UIEdgeInsetsMake(16,0,16,0);
     return %orig;
 }
 - (void)collectionView:(UICollectionView *)view didSelectItemAtIndexPath:(NSIndexPath *)path {
-    if(DDMainSettings(self) && path.section==[[self valueForKey:@"sections"] count]) {
+    if(DDMainSettings(self) && path.section==[[(id)self valueForKey:@"sections"] count]) {
         if(path.item==4 || path.item==5) {
             DDMenuController *menu=[[DDMenuController alloc] initWithStyle:UITableViewStyleInsetGrouped];
             menu.scope=path.item==4?@"home":@"mine";

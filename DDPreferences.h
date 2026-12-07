@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 static NSString *const DDPreferencesChanged = @"com.yg.duoduolite.changed";
-static NSUserDefaults *DDPreferences(void) {
-    static NSUserDefaults *prefs;
+static inline NSUserDefaults *DDPreferences(void) {
+    static inline NSUserDefaults *prefs;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         prefs = [[NSUserDefaults alloc] initWithSuiteName:@"com.yg.duoduolite"];
@@ -10,8 +10,8 @@ static NSUserDefaults *DDPreferences(void) {
     });
     return prefs;
 }
-static BOOL DDEnabled(NSString *key) { return [DDPreferences() boolForKey:key]; }
-static void DDSetEnabled(NSString *key, BOOL enabled) {
+static inline BOOL DDEnabled(NSString *key) { return [DDPreferences() boolForKey:key]; }
+static inline void DDSetEnabled(NSString *key, BOOL enabled) {
     [DDPreferences() setBool:enabled forKey:key];
     [[NSNotificationCenter defaultCenter] postNotificationName:DDPreferencesChanged object:nil];
 }

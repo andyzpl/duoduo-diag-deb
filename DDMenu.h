@@ -1,7 +1,7 @@
 #import <UIKit/UIKit.h>
 #import "DDPreferences.h"
 
-static NSArray *DDFilterMenus(NSArray *items, NSString *scope) {
+static inline NSArray *DDFilterMenus(NSArray *items, NSString *scope) {
     if (![items isKindOfClass:[NSArray class]]) return items;
     NSString *catalogKey=[scope stringByAppendingString:@"Catalog"];
     NSString *hiddenKey=[scope stringByAppendingString:@"Hidden"];
