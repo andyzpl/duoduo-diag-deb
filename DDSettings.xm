@@ -32,7 +32,7 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"正在生成诊断报告");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSDictionary *info=[NSBundle mainBundle].infoDictionary;
-        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev5", @"generatedAt":[[NSDate date] description],
+        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev6", @"generatedAt":[[NSDate date] description],
             @"appVersion":info[@"CFBundleShortVersionString"]?:@"?", @"appBuild":info[@"CFBundleVersion"]?:@"?",
             @"bundle":info[@"CFBundleIdentifier"]?:@"?", @"systemVersion":systemVersion,
             @"note":@"Static hook candidates; device acceptance pending. No customer data, tokens or raw network responses included."} mutableCopy];
@@ -41,7 +41,7 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
         settings[@"stayBackgroundEnabled"]=@(DDEnabled(@"stayBackgroundEnabled"));
         report[@"settings"]=settings;
         report[@"stayLabels"]=@{@"renderObserved":@([DDPreferences() integerForKey:@"stayRenderObserved"]), @"matched":@([DDPreferences() integerForKey:@"stayMatched"]), @"applied":@([DDPreferences() integerForKey:@"stayApplied"])};
-        report[@"directSearch"]=@{@"boundRowsWithCompleteMobile":@([DDPreferences() integerForKey:@"directSearchRows"]), @"boundRowsWithoutCompleteMobile":@([DDPreferences() integerForKey:@"directSearchMissingRows"]), @"lastModelClass":[DDPreferences() stringForKey:@"directSearchModelClass"]?:@"not observed"};
+        report[@"directSearch"]=@{@"mode":@"native-formatter-per-model", @"completeCalls":@([DDPreferences() integerForKey:@"nativeSearchCompleteCalls"]), @"missingCalls":@([DDPreferences() integerForKey:@"nativeSearchMissingCalls"])};
         report[@"menuCatalogs"]=@{@"home":[DDPreferences() stringArrayForKey:@"homeCatalog"]?:@[], @"mine":[DDPreferences() stringArrayForKey:@"mineCatalog"]?:@[]};
         NSMutableDictionary *hooks=[NSMutableDictionary dictionary];
         NSDictionary *candidates=@{@"AMYZSettingViewController":@"setupDataSource", @"AMYZPackageSearchResponseModel":@"items",
