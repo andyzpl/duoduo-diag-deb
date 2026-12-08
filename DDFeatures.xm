@@ -70,6 +70,7 @@ static NSArray *DDSorted(NSArray *items) {
 
 // Use the app's bound button action, never fabricate request IDs or callback types.
 static char DDRevealAttemptsKey;
+static CFTimeInterval DDNextRevealTime=0;
 static void DDAutoRevealChooser(id chooser, UICollectionView *view, UICollectionViewCell *cell, NSIndexPath *path) {
     if(!DDEnabled(@"plainSearch")) return;
     UILabel *title=DDValue(cell,@"titleLabel");
@@ -84,7 +85,11 @@ static void DDAutoRevealChooser(id chooser, UICollectionView *view, UICollection
     __weak UICollectionViewCell *weakCell=cell;
     __weak UICollectionView *weakView=view;
     __weak id weakChooser=chooser;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // Official handlers use a shared approximately one-second reentry guard.
+    CFTimeInterval nowTime=[NSDate timeIntervalSinceReferenceDate];
+    CFTimeInterval scheduled=MAX(nowTime,DDNextRevealTime);
+    DDNextRevealTime=scheduled+1.5;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((scheduled-nowTime)*NSEC_PER_SEC)),dispatch_get_main_queue(), ^{
         UICollectionViewCell *current=weakCell;
         UICollectionView *collection=weakView;
         id owner=weakChooser;
@@ -93,12 +98,12 @@ static void DDAutoRevealChooser(id chooser, UICollectionView *view, UICollection
         if(path.item>=now.count || now[path.item]!=item || [attempts containsObject:item]) return;
         UIButton *button=DDValue(current,@"eyeBtn");
         UILabel *label=DDValue(current,@"titleLabel");
-        if(![button isKindOfClass:[UIButton class]] || !button.enabled || button.hidden || ![label.text containsString:@"*"]) return;
+        if(![button isKindOfClass:[UIButton class]] || !button.enabled || button.hidden || button.selected || ![label.text containsString:@"*"]) return;
         BOOL bound=NO;
         for(id target in button.allTargets) {
             if(target==owner && [[button actionsForTarget:target forControlEvent:UIControlEventTouchUpInside] containsObject:@"eyeBtnClick:"]) { bound=YES; break; }
         }
-        if(!bound) return;
+        if(!bound || button.tag!=(NSInteger)path.item) return;
         [attempts addObject:item];
         [button sendAction:NSSelectorFromString(@"eyeBtnClick:") to:owner forEvent:nil];
     });
