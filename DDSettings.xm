@@ -32,7 +32,7 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"正在生成诊断报告");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSDictionary *info=[NSBundle mainBundle].infoDictionary;
-        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev6", @"generatedAt":[[NSDate date] description],
+        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev7", @"generatedAt":[[NSDate date] description],
             @"appVersion":info[@"CFBundleShortVersionString"]?:@"?", @"appBuild":info[@"CFBundleVersion"]?:@"?",
             @"bundle":info[@"CFBundleIdentifier"]?:@"?", @"systemVersion":systemVersion,
             @"note":@"Static hook candidates; device acceptance pending. No customer data, tokens or raw network responses included."} mutableCopy];
@@ -111,21 +111,12 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
 @end
 
 // Append below the About row without shifting native index paths.
-static char DDAboutCountKey;
-static NSInteger DDAboutSection(id controller) {
-    @try {
-        NSArray *sections=[controller valueForKey:@"sections"];
-        for(NSUInteger index=0;index<sections.count;index++) {
-            id section=sections[index];
-            NSArray *items=[section isKindOfClass:[NSArray class]]?section:[section valueForKey:@"itemModels"];
-            for(id item in items) {
-                NSString *name=[item valueForKey:@"name"];
-                if([name isKindOfClass:[NSString class]] && ([name isEqualToString:@"关于"] || [name hasPrefix:@"关于"])) return index;
-            }
-        }
-    } @catch(NSException *e) {}
-    return 0;
+static char DDAboutCountKey, DDNativeAboutPathKey;
+static NSIndexPath *DDAboutPath(id controller) {
+    NSIndexPath *captured=objc_getAssociatedObject(controller,&DDNativeAboutPathKey);
+    return captured?:[NSIndexPath indexPathForItem:0 inSection:0];
 }
+static NSInteger DDAboutSection(id controller) { return DDAboutPath(controller).section; }
 static BOOL DDIsPluginPath(id controller, NSIndexPath *path) {
     NSNumber *count=objc_getAssociatedObject(controller,&DDAboutCountKey);
     return count && path.section==DDAboutSection(controller) && path.item==count.integerValue;
@@ -139,25 +130,36 @@ static BOOL DDIsPluginPath(id controller, NSIndexPath *path) {
     return original+1;
 }
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
-    if(!DDIsPluginPath(self,path)) return %orig;
-    [view registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"DDPluginSetting"];
-    UICollectionViewCell *cell=[view dequeueReusableCellWithReuseIdentifier:@"DDPluginSetting" forIndexPath:path];
-    for(UIView *v in cell.contentView.subviews) [v removeFromSuperview];
-    cell.contentView.backgroundColor=[UIColor secondarySystemGroupedBackgroundColor];
-    UILabel *title=[UILabel new]; title.translatesAutoresizingMaskIntoConstraints=NO;
-    title.text=DDSettingTitles()[path.item]; title.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    title.adjustsFontForContentSizeCategory=YES; title.numberOfLines=0; title.textColor=[UIColor labelColor];
-    [cell.contentView addSubview:title];
-    title.text=@"插件设置  ›";
-    [NSLayoutConstraint activateConstraints:@[[title.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16], [title.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16], [title.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:12], [title.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-12]]];
+    if(!DDIsPluginPath(self,path)) {
+        UICollectionViewCell *original=%orig;
+        @try {
+            UILabel *label=[original valueForKey:@"titleLabel"];
+            if([label.text hasPrefix:@"关于"]) objc_setAssociatedObject(self,&DDNativeAboutPathKey,path,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } @catch(NSException *e) {}
+        return original;
+    }
+    Class nativeCell=NSClassFromString(@"AMYZSettingItemCell");
+    [view registerClass:nativeCell forCellWithReuseIdentifier:@"DDPluginSettingNative"];
+    UICollectionViewCell *cell=[view dequeueReusableCellWithReuseIdentifier:@"DDPluginSettingNative" forIndexPath:path];
+    NSIndexPath *about=DDAboutPath(self);
+    NSArray *sections=[(id)self valueForKey:@"sections"];
+    id templateModel=sections[about.section][about.item];
+    NSUInteger itemType=[[templateModel valueForKey:@"itemType"] unsignedIntegerValue];
+    id response=nil;
+    @try {
+        NSArray *result=[[(id)self valueForKey:@"respModel"] valueForKey:@"result"];
+        if(about.item<result.count) response=result[about.item];
+    } @catch(NSException *e) {}
+    ((void (*)(id,SEL,NSUInteger,id))objc_msgSend)(cell,@selector(layoutWithItemType:responseModel:),itemType,response);
+    UILabel *title=[cell valueForKey:@"titleLabel"];
+    title.text=@"插件设置";
+    UILabel *detail=[cell valueForKey:@"descLabel"];
+    detail.text=@"";
     cell.accessibilityLabel=@"插件设置"; cell.accessibilityTraits=UIAccessibilityTraitButton;
     return cell;
 }
 - (CGSize)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)path {
-    if(DDIsPluginPath(self,path)) {
-        CGFloat height=MAX(56,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight)+24);
-        return CGSizeMake(MAX(1,view.bounds.size.width-view.adjustedContentInset.left-view.adjustedContentInset.right),height);
-    }
+    if(DDIsPluginPath(self,path)) return %orig(view,layout,DDAboutPath(self));
     return %orig;
 }
 - (UIEdgeInsets)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout insetForSectionAtIndex:(NSInteger)section {

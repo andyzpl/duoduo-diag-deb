@@ -7,12 +7,27 @@
 static NSString *const DDStayEnabledKey = @"stayBackgroundEnabled";
 static NSString *const DDStayYellowUpperKey = @"stayYellowUpper";
 static NSString *const DDStayOrangeUpperKey = @"stayOrangeUpper";
-// Native "Retention Signal" theme: system Dynamic Type; only tag colors are custom.
-// Semantic tokens: yellow surface/ink and orange surface/ink, light and dark.
-static const unsigned DDStayYellowSurfaceLight = 0xFFF4CC, DDStayYellowInkLight = 0x594300;
-static const unsigned DDStayOrangeSurfaceLight = 0xFFE4CC, DDStayOrangeInkLight = 0x693400;
-static const unsigned DDStayYellowSurfaceDark = 0x4A3D12, DDStayYellowInkDark = 0xFFF0B3;
-static const unsigned DDStayOrangeSurfaceDark = 0x51321B, DDStayOrangeInkDark = 0xFFE0BD;
+// Retention Signal: semantic surface/ink tokens; native system typography remains unchanged.
+static NSString *const DDStayFirstPaletteKey = @"stayFirstPalette";
+static NSString *const DDStaySecondPaletteKey = @"staySecondPalette";
+static NSArray *DDStayPaletteIDs(void) { return @[@"blue", @"green", @"yellow", @"orange", @"purple", @"original"]; }
+static NSArray *DDStayPaletteNames(void) { return @[@"浅蓝色", @"浅绿色", @"浅黄色", @"浅橙色", @"浅紫色", @"官方原样"]; }
+// Each row: light surface, light ink, dark surface, dark ink.
+static const unsigned DDStayPaletteTokens[][4] = {
+    {0xDCEEFF, 0x163E66, 0x183B56, 0xD5ECFF}, // blue
+    {0xDDF3E4, 0x205537, 0x1D4230, 0xD7F5E1}, // green
+    {0xFFF4CC, 0x594300, 0x4A3D12, 0xFFF0B3}, // yellow
+    {0xFFE4CC, 0x693400, 0x51321B, 0xFFE0BD}, // orange
+    {0xEEE3FF, 0x50306F, 0x3D2C50, 0xF0DFFF}  // purple
+};
+static NSString *DDStayPaletteID(NSInteger band) {
+    NSString *value = [DDPreferences() stringForKey:band == 0 ? DDStayFirstPaletteKey : DDStaySecondPaletteKey];
+    return [DDStayPaletteIDs() containsObject:value ?: @""] ? value : (band == 0 ? @"blue" : @"orange");
+}
+static NSUInteger DDStayPaletteIndex(NSInteger band) { return [DDStayPaletteIDs() indexOfObject:DDStayPaletteID(band)]; }
+static UIColor *DDStayUIColor(unsigned rgb) {
+    return [UIColor colorWithRed:((rgb >> 16)&255)/255.0 green:((rgb >> 8)&255)/255.0 blue:(rgb&255)/255.0 alpha:1];
+}
 
 static void DDStayBounds(NSInteger *a, NSInteger *b) {
     NSUserDefaults *p = DDPreferences();
@@ -82,9 +97,11 @@ static id DDStayRenderModel(id model, UITraitCollection *traits) {
     if(!DDEnabled(DDStayEnabledKey)) return model;
     NSInteger a, b; DDStayBounds(&a, &b);
     if(days < 1 || days > b) return model; // Official styling, including red, stays authoritative.
-    BOOL yellow = days <= a, dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-    unsigned surface = yellow ? (dark ? DDStayYellowSurfaceDark : DDStayYellowSurfaceLight) : (dark ? DDStayOrangeSurfaceDark : DDStayOrangeSurfaceLight);
-    unsigned ink = yellow ? (dark ? DDStayYellowInkDark : DDStayYellowInkLight) : (dark ? DDStayOrangeInkDark : DDStayOrangeInkLight);
+    NSUInteger palette = DDStayPaletteIndex(days <= a ? 0 : 1);
+    if(palette >= 5) return model;
+    BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    unsigned surface = DDStayPaletteTokens[palette][dark ? 2 : 0];
+    unsigned ink = DDStayPaletteTokens[palette][dark ? 3 : 1];
     // Proven metadata getters/setters only; never change the server-owned instance.
     id copy = [[[model class] alloc] init];
     if(!copy) return model;
@@ -95,9 +112,11 @@ static id DDStayRenderModel(id model, UITraitCollection *traits) {
         // NBTagView consumes am_argbColorWithHexString:; carry explicit opaque alpha.
         NSString *bg = [NSString stringWithFormat:@"#FF%06X", surface];
         [copy setValue:bg forKey:@"bgColor"];
-        [copy setValue:bg forKey:@"startColor"];
-        [copy setValue:bg forKey:@"endColor"];
-        [copy setValue:bg forKey:@"borderColor"];
+        // Preserve original gradient existence and border/geometry semantics.
+        for(NSString *key in @[@"startColor", @"endColor"]) {
+            id channel = [model valueForKey:key];
+            if([channel isKindOfClass:NSString.class] && [channel length] > 0) [copy setValue:bg forKey:key];
+        }
         [copy setValue:[NSString stringWithFormat:@"#FF%06X", ink] forKey:@"textColor"];
     } @catch(NSException *e) { return model; }
     DDStayCount(model, 4, @"stayApplied");
@@ -138,6 +157,47 @@ static void DDStayRefreshViews(void) {
 }
 %end
 
+@interface DDStayPaletteController : UITableViewController
+@property(nonatomic) NSInteger band;
+@end
+@implementation DDStayPaletteController
+- (instancetype)initWithBand:(NSInteger)band {
+    self=[super initWithStyle:UITableViewStyleInsetGrouped];
+    if(self) { self.band=band; self.title=band==0 ? @"第一档配色" : @"第二档配色"; }
+    return self;
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return DDStayPaletteIDs().count; }
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.textLabel.text=DDStayPaletteNames()[path.row];
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.textLabel.numberOfLines=0;
+    BOOL selected=path.row==(NSInteger)DDStayPaletteIndex(self.band);
+    cell.accessoryType=selected ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.accessibilityTraits |= UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+    if(path.row<5) {
+        BOOL dark=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+        unsigned surface=DDStayPaletteTokens[path.row][dark ? 2 : 0], ink=DDStayPaletteTokens[path.row][dark ? 3 : 1];
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(44,44), NO, 0);
+        [DDStayUIColor(surface) setFill]; UIRectFill(CGRectMake(0,0,44,44));
+        [@"天" drawAtPoint:CGPointMake(13,11) withAttributes:@{NSFontAttributeName:[UIFont systemFontOfSize:17],NSForegroundColorAttributeName:DDStayUIColor(ink)}];
+        cell.imageView.image=UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext();
+        cell.imageView.isAccessibilityElement=NO;
+    }
+    return cell;
+}
+- (void)viewDidLoad { [super viewDidLoad]; self.tableView.rowHeight=UITableViewAutomaticDimension; self.tableView.estimatedRowHeight=60; }
+- (void)traitCollectionDidChange:(UITraitCollection *)previous { [super traitCollectionDidChange:previous]; [self.tableView reloadData]; }
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [DDPreferences() setObject:DDStayPaletteIDs()[path.row] forKey:self.band==0 ? DDStayFirstPaletteKey : DDStaySecondPaletteKey];
+    [[NSNotificationCenter defaultCenter] postNotificationName:DDPreferencesChanged object:nil];
+    [tableView reloadData];
+    [tableView deselectRowAtIndexPath:path animated:!UIAccessibilityIsReduceMotionEnabled()];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,[NSString stringWithFormat:@"已选择%@",DDStayPaletteNames()[path.row]]);
+}
+@end
+
 @interface DDStaySettingsController ()
 @property(nonatomic,strong) UITextField *yellowField;
 @property(nonatomic,strong) UITextField *orangeField;
@@ -150,8 +210,8 @@ static void DDStayRefreshViews(void) {
     self.title = @"滞留标签背景";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存上限" style:UIBarButtonItemStyleDone target:self action:@selector(saveBounds)];
     NSInteger a,b; DDStayBounds(&a,&b);
-    self.yellowField = [self fieldWithValue:a label:@"浅黄色上限（天）"];
-    self.orangeField = [self fieldWithValue:b label:@"浅橙色上限（天）"];
+    self.yellowField = [self fieldWithValue:a label:@"第一档上限（天）"];
+    self.orangeField = [self fieldWithValue:b label:@"第二档上限（天）"];
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 60;
 }
@@ -167,13 +227,15 @@ static void DDStayRefreshViews(void) {
     field.accessibilityHint = @"输入正整数，再点保存上限";
     return field;
 }
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 1 : 3; }
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return section == 0 ? @"标签背景" : @"天数上限"; }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 1 : (section == 1 ? 3 : 2); }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return section == 0 ? @"标签背景" : (section == 1 ? @"天数上限" : @"每档配色"); }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if(section == 0) return @"默认关闭。仅处理“滞留N天”标签；0天、缺失天数和其他标签保持原样。";
+    if(section == 2) return @"第一档默认浅蓝色，第二档默认浅橙色。选择官方原样可单独保留该档官方样式；超过第二档上限始终保留官方样式。配色不调整标签字号或尺寸。";
     NSInteger a,b; DDStayBounds(&a,&b);
-    return self.validationMessage ?: [NSString stringWithFormat:@"当前：1–%ld天浅黄色；%ld–%ld天浅橙色；≥%ld天保留官方样式（原有红色保持原样）。默认上限为3天、6天。修改后点“保存上限”。",(long)a,(long)(a+1),(long)b,(long)(b+1)];
+    return self.validationMessage ?: [NSString stringWithFormat:@"当前：第一档1–%ld天；第二档%ld–%ld天；≥%ld天保留官方样式（原有红色保持原样）。默认上限为3天、6天。修改后点“保存上限”。",(long)a,(long)(a+1),(long)b,(long)(b+1)];
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -187,8 +249,13 @@ static void DDStayRefreshViews(void) {
         control.accessibilityLabel = cell.textLabel.text;
         [control addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = control;
+    } else if(path.section == 2) {
+        cell.textLabel.text=[NSString stringWithFormat:@"%@：%@",path.row==0 ? @"第一档" : @"第二档",DDStayPaletteNames()[DDStayPaletteIndex(path.row)]];
+        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+        cell.accessibilityTraits |= UIAccessibilityTraitButton;
     } else if(path.row < 2) {
-        cell.textLabel.text = path.row == 0 ? @"浅黄色上限（天）" : @"浅橙色上限（天）";
+        cell.textLabel.text = path.row == 0 ? @"第一档上限（天）" : @"第二档上限（天）";
         cell.accessoryView = path.row == 0 ? self.yellowField : self.orangeField;
     } else {
         cell.textLabel.text = @"恢复默认上限（3天、6天）";
@@ -215,7 +282,7 @@ static void DDStayRefreshViews(void) {
     BOOL validA=[self readUpper:self.yellowField value:&a];
     BOOL validB=[self readUpper:self.orangeField value:&b];
     if(!validA || !validB || b<=a) {
-        self.validationMessage=@"请输入正整数，并让浅橙色上限大于浅黄色上限（例如3和6）；修改后再次保存。";
+        self.validationMessage=@"请输入正整数，并让第二档上限大于第一档上限（例如3和6）；修改后再次保存。";
         [self.tableView reloadData];
         [(!validA ? self.yellowField : self.orangeField) becomeFirstResponder];
         UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,self.validationMessage);
@@ -231,7 +298,9 @@ static void DDStayRefreshViews(void) {
 }
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:!UIAccessibilityIsReduceMotionEnabled()];
-    if(path.section==1 && path.row==2) {
+    if(path.section==2) {
+        [self.navigationController pushViewController:[[DDStayPaletteController alloc] initWithBand:path.row] animated:!UIAccessibilityIsReduceMotionEnabled()];
+    } else if(path.section==1 && path.row==2) {
         self.yellowField.text=@"3"; self.orangeField.text=@"6";
         [self saveBounds];
     }
