@@ -114,7 +114,17 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
 static char DDAboutCountKey, DDNativeAboutPathKey;
 static NSIndexPath *DDAboutPath(id controller) {
     NSIndexPath *captured=objc_getAssociatedObject(controller,&DDNativeAboutPathKey);
-    return captured?:[NSIndexPath indexPathForItem:0 inSection:0];
+    if(captured) return captured;
+    @try {
+        NSArray *sections=[controller valueForKey:@"sections"];
+        for(NSUInteger section=0;section<sections.count;section++) {
+            NSArray *items=sections[section];
+            for(NSUInteger row=0;row<items.count;row++) {
+                if([[items[row] valueForKey:@"itemType"] unsignedIntegerValue]==2) return [NSIndexPath indexPathForItem:row inSection:section];
+            }
+        }
+    } @catch(NSException *e) {}
+    return [NSIndexPath indexPathForItem:0 inSection:0];
 }
 static NSInteger DDAboutSection(id controller) { return DDAboutPath(controller).section; }
 static BOOL DDIsPluginPath(id controller, NSIndexPath *path) {
@@ -145,11 +155,7 @@ static BOOL DDIsPluginPath(id controller, NSIndexPath *path) {
     NSArray *sections=[(id)self valueForKey:@"sections"];
     id templateModel=sections[about.section][about.item];
     NSUInteger itemType=[[templateModel valueForKey:@"itemType"] unsignedIntegerValue];
-    id response=nil;
-    @try {
-        NSArray *result=[[(id)self valueForKey:@"respModel"] valueForKey:@"result"];
-        if(about.item<result.count) response=result[about.item];
-    } @catch(NSException *e) {}
+    id response=nil; // Verified About branch does not read responseModel.
     ((void (*)(id,SEL,NSUInteger,id))objc_msgSend)(cell,@selector(layoutWithItemType:responseModel:),itemType,response);
     UILabel *title=[cell valueForKey:@"titleLabel"];
     title.text=@"插件设置";
