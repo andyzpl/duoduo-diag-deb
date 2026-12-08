@@ -67,6 +67,33 @@ static NSArray *DDSorted(NSArray *items) {
 }
 %end
 
+static BOOL DDMarketingPopupModel(id model) {
+    if(!DDEnabled(@"hideAds") || !model) return NO;
+    NSString *name=NSStringFromClass([model class]);
+    if([name isEqualToString:@"AMYZActivitiesResponseModel"]) return YES;
+    id home=DDValue(model,@"isHomePopup");
+    if([home respondsToSelector:@selector(boolValue)] && [home boolValue]) return YES;
+    id type=DDValue(model,@"popupType");
+    // Native success/onboarding dialogs use type 50; keep those functional.
+    if([type respondsToSelector:@selector(integerValue)] && [type integerValue]==50) return NO;
+    NSString *pic=DDString(DDValue(model,@"popupImgUrl"));
+    NSString *lego=DDString(DDValue(model,@"legoUrl"));
+    return pic.length>0 || lego.length>0;
+}
+
+%hook AMYZActivitiesResponseModel
+- (BOOL)needShow { if(DDEnabled(@"hideAds")) return NO; return %orig; }
+%end
+
+%hook AMYZPopupManager
+- (void)tryShowPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
+- (void)tryShowCommonPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
+- (void)showLegoPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
+- (void)showLegoPopup:(id)model loadType:(NSInteger)loadType { if(DDMarketingPopupModel(model)) return; %orig; }
+- (void)showPicPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
+- (void)showCommonPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
+%end
+
 // Keep the app's section-based candidate binding and search-type-specific layout.
 %hook AMYZPackageSearchUserChooseView
 - (NSAttributedString *)getMobileCellTitleAttributedText:(id)model isMasked:(BOOL)masked {
