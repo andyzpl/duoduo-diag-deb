@@ -110,17 +110,31 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
 }
 @end
 
-// Append to the first (About) section; keep every native section/index unchanged.
+// Append below the About row without shifting native index paths.
 static char DDAboutCountKey;
+static NSInteger DDAboutSection(id controller) {
+    @try {
+        NSArray *sections=[controller valueForKey:@"sections"];
+        for(NSUInteger index=0;index<sections.count;index++) {
+            id section=sections[index];
+            NSArray *items=[section isKindOfClass:[NSArray class]]?section:[section valueForKey:@"itemModels"];
+            for(id item in items) {
+                NSString *name=[item valueForKey:@"name"];
+                if([name isKindOfClass:[NSString class]] && ([name isEqualToString:@"关于"] || [name hasPrefix:@"关于"])) return index;
+            }
+        }
+    } @catch(NSException *e) {}
+    return 0;
+}
 static BOOL DDIsPluginPath(id controller, NSIndexPath *path) {
     NSNumber *count=objc_getAssociatedObject(controller,&DDAboutCountKey);
-    return count && path.section==0 && path.item==count.integerValue;
+    return count && path.section==DDAboutSection(controller) && path.item==count.integerValue;
 }
 %hook AMYZSettingViewController
 - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return %orig; }
 - (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
     NSInteger original=%orig;
-    if(section!=0) return original;
+    if(section!=DDAboutSection(self)) return original;
     objc_setAssociatedObject(self,&DDAboutCountKey,@(original),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return original+1;
 }
