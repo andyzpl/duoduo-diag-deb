@@ -3,12 +3,13 @@
 #include <cmath>
 #import "DDPreferences.h"
 #import "DDMenu.h"
+#import "DDStay.h"
 
 static NSArray *DDSettingKeys(void) {
     return @[@"hideAds", @"plainSearch", @"sortSearch", @"sortByCode"];
 }
 static NSArray *DDSettingTitles(void) {
-    return @[@"隐藏首页／搜索广告", @"搜索显示完整信息", @"搜索排序", @"按取件码排序（关闭按时间）", @"首页菜单", @"我的页面菜单", @"导出诊断"];
+    return @[@"隐藏首页／搜索广告", @"搜索显示完整信息", @"搜索排序", @"按取件码排序（关闭按时间）", @"首页菜单", @"我的页面菜单", @"导出诊断", @"滞留标签颜色"];
 }
 @interface DDPreferenceSwitch : UISwitch
 @property(nonatomic,copy) NSString *preferenceKey;
@@ -30,13 +31,14 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"正在生成诊断报告");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSDictionary *info=[NSBundle mainBundle].infoDictionary;
-        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev3", @"generatedAt":[[NSDate date] description],
+        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev4", @"generatedAt":[[NSDate date] description],
             @"appVersion":info[@"CFBundleShortVersionString"]?:@"?", @"appBuild":info[@"CFBundleVersion"]?:@"?",
             @"bundle":info[@"CFBundleIdentifier"]?:@"?", @"systemVersion":systemVersion,
             @"note":@"Static hook candidates; device acceptance pending. No customer data, tokens or raw network responses included."} mutableCopy];
         NSMutableDictionary *settings=[NSMutableDictionary dictionary];
         for(NSString *key in DDSettingKeys()) settings[key]=@(DDEnabled(key));
         report[@"settings"]=settings;
+        report[@"directSearch"]=@{@"boundRowsWithCompleteMobile":@([DDPreferences() integerForKey:@"directSearchRows"]), @"boundRowsWithoutCompleteMobile":@([DDPreferences() integerForKey:@"directSearchMissingRows"]), @"lastModelClass":[DDPreferences() stringForKey:@"directSearchModelClass"]?:@"not observed"};
         report[@"menuCatalogs"]=@{@"home":[DDPreferences() stringArrayForKey:@"homeCatalog"]?:@[], @"mine":[DDPreferences() stringArrayForKey:@"mineCatalog"]?:@[]};
         NSMutableDictionary *hooks=[NSMutableDictionary dictionary];
         NSDictionary *candidates=@{@"AMYZSettingViewController":@"setupDataSource", @"AMYZPackageSearchResponseModel":@"items",
@@ -98,6 +100,10 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
         menu.scope=path.row==4?@"home":@"mine";
         [self.navigationController pushViewController:menu animated:!UIAccessibilityIsReduceMotionEnabled()];
     } else if(path.row==6) DDShareDiagnostics(self,[table cellForRowAtIndexPath:path]);
+    else if(path.row==7) {
+        DDStaySettingsController *settings=[[DDStaySettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        [self.navigationController pushViewController:settings animated:!UIAccessibilityIsReduceMotionEnabled()];
+    }
 }
 @end
 

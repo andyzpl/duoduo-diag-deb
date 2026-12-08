@@ -1,5 +1,4 @@
 #import <UIKit/UIKit.h>
-#import <objc/runtime.h>
 #import "DDPreferences.h"
 #import "DDMenu.h"
 #include "DDSortCore.h"
@@ -68,57 +67,44 @@ static NSArray *DDSorted(NSArray *items) {
 }
 %end
 
-// Use the app's bound button action, never fabricate request IDs or callback types.
-static char DDRevealAttemptsKey;
-static CFTimeInterval DDNextRevealTime=0;
-static void DDAutoRevealChooser(id chooser, UICollectionView *view, UICollectionViewCell *cell, NSIndexPath *path) {
+// Same primary path as Android: render complete fields already in this row.
+static void DDPresentCompleteRow(id chooser, UICollectionViewCell *cell, NSIndexPath *path) {
     if(!DDEnabled(@"plainSearch")) return;
-    UILabel *title=DDValue(cell,@"titleLabel");
-    UIButton *eye=DDValue(cell,@"eyeBtn");
-    if(![title isKindOfClass:[UILabel class]] || ![eye isKindOfClass:[UIButton class]] || ![title.text containsString:@"*"]) return;
     NSArray *items=DDValue(chooser,@"items");
     if(![items isKindOfClass:[NSArray class]] || path.item>=items.count) return;
     id item=items[path.item];
-    NSHashTable *attempts=objc_getAssociatedObject(chooser,&DDRevealAttemptsKey);
-    if(!attempts) { attempts=[NSHashTable weakObjectsHashTable]; objc_setAssociatedObject(chooser,&DDRevealAttemptsKey,attempts,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-    if([attempts containsObject:item]) return;
-    __weak UICollectionViewCell *weakCell=cell;
-    __weak UICollectionView *weakView=view;
-    __weak id weakChooser=chooser;
-    // Official handlers use a shared approximately one-second reentry guard.
-    CFTimeInterval nowTime=[NSDate timeIntervalSinceReferenceDate];
-    CFTimeInterval scheduled=MAX(nowTime,DDNextRevealTime);
-    DDNextRevealTime=scheduled+1.5;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((scheduled-nowTime)*NSEC_PER_SEC)),dispatch_get_main_queue(), ^{
-        UICollectionViewCell *current=weakCell;
-        UICollectionView *collection=weakView;
-        id owner=weakChooser;
-        if(!owner || !current.window || !DDEnabled(@"plainSearch") || ![[collection indexPathForCell:current] isEqual:path]) return;
-        NSArray *now=DDValue(owner,@"items");
-        if(path.item>=now.count || now[path.item]!=item || [attempts containsObject:item]) return;
-        UIButton *button=DDValue(current,@"eyeBtn");
-        UILabel *label=DDValue(current,@"titleLabel");
-        if(![button isKindOfClass:[UIButton class]] || !button.enabled || button.hidden || button.selected || ![label.text containsString:@"*"]) return;
-        BOOL bound=NO;
-        for(id target in button.allTargets) {
-            if(target==owner && [[button actionsForTarget:target forControlEvent:UIControlEventTouchUpInside] containsObject:@"eyeBtnClick:"]) { bound=YES; break; }
-        }
-        if(!bound || button.tag!=(NSInteger)path.item) return;
-        [attempts addObject:item];
-        [button sendAction:NSSelectorFromString(@"eyeBtnClick:") to:owner forEvent:nil];
-    });
+    NSString *mobile=DDString(DDValue(item,@"mobile"));
+    NSString *name=DDString(DDValue(item,@"customerName"));
+    if(!mobile.length) { mobile=DDString(DDValue(item,@"receiverMobile")); name=DDString(DDValue(item,@"receiverName")); }
+    NSString *stateKey=(mobile.length>=7 && ![mobile containsString:@"*"])?@"directSearchRows":@"directSearchMissingRows";
+    [DDPreferences() setInteger:[DDPreferences() integerForKey:stateKey]+1 forKey:stateKey];
+    [DDPreferences() setObject:NSStringFromClass([item class]) forKey:@"directSearchModelClass"];
+    if(mobile.length<7 || [mobile containsString:@"*"]) return;
+    UILabel *label=DDValue(cell,@"titleLabel");
+    UIButton *eye=DDValue(cell,@"eyeBtn");
+    if(![label isKindOfClass:[UILabel class]]) return;
+    NSString *text=mobile;
+    if(name.length && ![name containsString:@"*"]) text=[mobile stringByAppendingFormat:@"  %@",name];
+    NSMutableAttributedString *display=[[NSMutableAttributedString alloc] initWithString:text attributes:@{NSFontAttributeName:label.font?:[UIFont preferredFontForTextStyle:UIFontTextStyleBody],NSForegroundColorAttributeName:label.textColor?:[UIColor labelColor]}];
+    NSString *query=DDString(DDValue(chooser,@"searchContent"));
+    if(query.length) {
+        NSRange range=[mobile rangeOfString:query];
+        if(range.location!=NSNotFound) [display addAttribute:NSForegroundColorAttributeName value:[UIColor systemRedColor] range:range];
+    }
+    label.attributedText=display;
+    if([eye isKindOfClass:[UIButton class]]) eye.selected=YES;
 }
 %hook AMYZPackageSearchUserChooseView
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
     UICollectionViewCell *cell=%orig;
-    DDAutoRevealChooser(self,view,cell,path);
+    DDPresentCompleteRow(self,cell,path);
     return cell;
 }
 %end
 %hook AMXNSearchUserChooseView
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
     UICollectionViewCell *cell=%orig;
-    DDAutoRevealChooser(self,view,cell,path);
+    DDPresentCompleteRow(self,cell,path);
     return cell;
 }
 %end

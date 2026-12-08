@@ -20,7 +20,20 @@ static inline NSArray *DDFilterMenus(NSArray *items, NSString *scope) {
         if(![hidden containsObject:title] || [title containsString:@"设置"]) [result addObject:item];
     }
     if(changed) [DDPreferences() setObject:catalog forKey:catalogKey];
-    return result;
+    NSArray *order=[DDPreferences() stringArrayForKey:[scope stringByAppendingString:@"Order"]];
+    if(!order.count) return hidden.count?result:items;
+    NSMutableArray *pool=[result mutableCopy], *arranged=[NSMutableArray array];
+    for(NSString *name in order) {
+        NSUInteger index=[pool indexOfObjectPassingTest:^BOOL(id item, NSUInteger idx, BOOL *stop) {
+            NSString *title=nil;
+            @try { title=[item valueForKey:@"title"]; } @catch(NSException *e) {}
+            if(![title isKindOfClass:[NSString class]] || !title.length) { @try { title=[item valueForKey:@"name"]; } @catch(NSException *e) {} }
+            return [title isKindOfClass:[NSString class]] && [title isEqualToString:name];
+        }];
+        if(index!=NSNotFound) { [arranged addObject:pool[index]]; [pool removeObjectAtIndex:index]; }
+    }
+    [arranged addObjectsFromArray:pool];
+    return arranged;
 }
 
 @interface DDMenuController : UITableViewController
