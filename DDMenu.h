@@ -12,6 +12,9 @@ static inline NSArray *DDFilterMenus(NSArray *items, NSString *scope) {
     for(id item in items) {
         NSString *title=nil;
         @try { title=[item valueForKey:@"title"]; } @catch(NSException *e) {}
+        if(![title isKindOfClass:[NSString class]] || !title.length) {
+            @try { title=[item valueForKey:@"name"]; } @catch(NSException *e) {}
+        }
         if(![title isKindOfClass:[NSString class]] || !title.length) { [result addObject:item]; continue; }
         if(![catalog containsObject:title]) { [catalog addObject:title]; changed=YES; }
         if(![hidden containsObject:title] || [title containsString:@"设置"]) [result addObject:item];
