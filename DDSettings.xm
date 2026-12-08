@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #include <cmath>
 #import "DDPreferences.h"
 #import "DDMenu.h"
@@ -31,13 +32,15 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"正在生成诊断报告");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
         NSDictionary *info=[NSBundle mainBundle].infoDictionary;
-        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev4", @"generatedAt":[[NSDate date] description],
+        NSMutableDictionary *report=[@{@"pluginVersion":@"0.1.0-dev5", @"generatedAt":[[NSDate date] description],
             @"appVersion":info[@"CFBundleShortVersionString"]?:@"?", @"appBuild":info[@"CFBundleVersion"]?:@"?",
             @"bundle":info[@"CFBundleIdentifier"]?:@"?", @"systemVersion":systemVersion,
             @"note":@"Static hook candidates; device acceptance pending. No customer data, tokens or raw network responses included."} mutableCopy];
         NSMutableDictionary *settings=[NSMutableDictionary dictionary];
         for(NSString *key in DDSettingKeys()) settings[key]=@(DDEnabled(key));
+        settings[@"stayBackgroundEnabled"]=@(DDEnabled(@"stayBackgroundEnabled"));
         report[@"settings"]=settings;
+        report[@"stayLabels"]=@{@"renderObserved":@([DDPreferences() integerForKey:@"stayRenderObserved"]), @"matched":@([DDPreferences() integerForKey:@"stayMatched"]), @"applied":@([DDPreferences() integerForKey:@"stayApplied"])};
         report[@"directSearch"]=@{@"boundRowsWithCompleteMobile":@([DDPreferences() integerForKey:@"directSearchRows"]), @"boundRowsWithoutCompleteMobile":@([DDPreferences() integerForKey:@"directSearchMissingRows"]), @"lastModelClass":[DDPreferences() stringForKey:@"directSearchModelClass"]?:@"not observed"};
         report[@"menuCatalogs"]=@{@"home":[DDPreferences() stringArrayForKey:@"homeCatalog"]?:@[], @"mine":[DDPreferences() stringArrayForKey:@"mineCatalog"]?:@[]};
         NSMutableDictionary *hooks=[NSMutableDictionary dictionary];
@@ -107,19 +110,22 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
 }
 @end
 
+// Append to the first (About) section; keep every native section/index unchanged.
+static char DDAboutCountKey;
+static BOOL DDIsPluginPath(id controller, NSIndexPath *path) {
+    NSNumber *count=objc_getAssociatedObject(controller,&DDAboutCountKey);
+    return count && path.section==0 && path.item==count.integerValue;
+}
 %hook AMYZSettingViewController
-- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view {
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)view { return %orig; }
+- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
     NSInteger original=%orig;
+    if(section!=0) return original;
+    objc_setAssociatedObject(self,&DDAboutCountKey,@(original),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return original+1;
 }
-- (NSInteger)collectionView:(UICollectionView *)view numberOfItemsInSection:(NSInteger)section {
-    NSInteger count=[[(id)self valueForKey:@"sections"] count];
-    if(section==count) return 1;
-    return %orig;
-}
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path {
-    NSInteger count=[[(id)self valueForKey:@"sections"] count];
-    if(path.section!=count) return %orig;
+    if(!DDIsPluginPath(self,path)) return %orig;
     [view registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"DDPluginSetting"];
     UICollectionViewCell *cell=[view dequeueReusableCellWithReuseIdentifier:@"DDPluginSetting" forIndexPath:path];
     for(UIView *v in cell.contentView.subviews) [v removeFromSuperview];
@@ -134,19 +140,17 @@ static void DDShareDiagnostics(UIViewController *presenter, UIView *anchor) {
     return cell;
 }
 - (CGSize)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)path {
-    NSInteger count=[[(id)self valueForKey:@"sections"] count];
-    if(path.section==count) {
+    if(DDIsPluginPath(self,path)) {
         CGFloat height=MAX(56,ceil([UIFont preferredFontForTextStyle:UIFontTextStyleBody].lineHeight)+24);
         return CGSizeMake(MAX(1,view.bounds.size.width-view.adjustedContentInset.left-view.adjustedContentInset.right),height);
     }
     return %orig;
 }
 - (UIEdgeInsets)collectionView:(UICollectionView *)view layout:(UICollectionViewLayout *)layout insetForSectionAtIndex:(NSInteger)section {
-    if(section==[[(id)self valueForKey:@"sections"] count]) return UIEdgeInsetsMake(16,0,16,0);
     return %orig;
 }
 - (void)collectionView:(UICollectionView *)view didSelectItemAtIndexPath:(NSIndexPath *)path {
-    if(path.section==[[(id)self valueForKey:@"sections"] count]) {
+    if(DDIsPluginPath(self,path)) {
         DDPluginSettingsController *settings=[[DDPluginSettingsController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         [[(UIViewController *)self navigationController] pushViewController:settings animated:!UIAccessibilityIsReduceMotionEnabled()];
         return;

@@ -40,28 +40,47 @@ static NSInteger DDStayParseText(NSString *text) {
 @end
 @implementation DDStayOwner
 @end
-static char DDStayOwnerKey, DDStayOriginalKey;
+static char DDStayOwnerKey, DDStayOriginalKey, DDStayDiagnosticKey;
+static void DDStayCount(id model, NSUInteger bit, NSString *key) {
+    if(!model) return;
+    @synchronized(model) {
+        NSUInteger flags = [objc_getAssociatedObject(model, &DDStayDiagnosticKey) unsignedIntegerValue];
+        if(flags & bit) return;
+        objc_setAssociatedObject(model, &DDStayDiagnosticKey, @(flags | bit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSUserDefaults *p = DDPreferences();
+        NSInteger n = [p integerForKey:key];
+        if(n < NSIntegerMax) [p setInteger:n+1 forKey:key];
+    });
+}
 static NSHashTable *DDStayViews;
 static NSInteger DDStayDays(id model) {
+    DDStayOwner *owner = objc_getAssociatedObject(model, &DDStayOwnerKey);
+    id package = owner.package;
+    if(package && [package respondsToSelector:@selector(stayDays)]) {
+        // stayTag association identifies the semantic tag even when its text is templated.
+        id current = ((id (*)(id,SEL))objc_msgSend)(package, @selector(stayTag));
+        if(current == model) {
+            NSInteger days = ((NSInteger (*)(id,SEL))objc_msgSend)(package, @selector(stayDays));
+            return days > 0 ? days : 0;
+        }
+        return 0; // A previously associated tag has been replaced: do not recolor it.
+    }
     NSString *text = DDStayGet(model, @"text");
     NSInteger parsed = DDStayParseText(text);
     if(!parsed) {
         NSString *value = DDStayGet(model, @"value");
         if([text isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class]) parsed = DDStayParseText([text stringByAppendingString:value]);
     }
-    if(parsed <= 0) return 0;
-    DDStayOwner *owner = objc_getAssociatedObject(model, &DDStayOwnerKey);
-    id package = owner.package;
-    if(package && [package respondsToSelector:@selector(stayDays)]) {
-        NSInteger days = ((NSInteger (*)(id,SEL))objc_msgSend)(package, @selector(stayDays));
-        return days > 0 ? days : 0;
-    }
     return parsed;
 }
 static id DDStayRenderModel(id model, UITraitCollection *traits) {
+    DDStayCount(model, 1, @"stayRenderObserved");
+    NSInteger days = DDStayDays(model);
+    if(days > 0) DDStayCount(model, 2, @"stayMatched");
     if(!DDEnabled(DDStayEnabledKey)) return model;
     NSInteger a, b; DDStayBounds(&a, &b);
-    NSInteger days = DDStayDays(model);
     if(days < 1 || days > b) return model; // Official styling, including red, stays authoritative.
     BOOL yellow = days <= a, dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
     unsigned surface = yellow ? (dark ? DDStayYellowSurfaceDark : DDStayYellowSurfaceLight) : (dark ? DDStayOrangeSurfaceDark : DDStayOrangeSurfaceLight);
@@ -73,13 +92,15 @@ static id DDStayRenderModel(id model, UITraitCollection *traits) {
         for(NSString *key in @[@"startColor", @"text", @"endColor", @"value", @"textColor", @"borderColor", @"borderWidth", @"bgColor", @"scope", @"tagPosi"]) {
             [copy setValue:[model valueForKey:key] forKey:key];
         }
-        NSString *bg = [NSString stringWithFormat:@"#%06X", surface];
+        // NBTagView consumes am_argbColorWithHexString:; carry explicit opaque alpha.
+        NSString *bg = [NSString stringWithFormat:@"#FF%06X", surface];
         [copy setValue:bg forKey:@"bgColor"];
         [copy setValue:bg forKey:@"startColor"];
         [copy setValue:bg forKey:@"endColor"];
         [copy setValue:bg forKey:@"borderColor"];
-        [copy setValue:[NSString stringWithFormat:@"#%06X", ink] forKey:@"textColor"];
+        [copy setValue:[NSString stringWithFormat:@"#FF%06X", ink] forKey:@"textColor"];
     } @catch(NSException *e) { return model; }
+    DDStayCount(model, 4, @"stayApplied");
     return copy;
 }
 static void DDStayRefreshViews(void) {

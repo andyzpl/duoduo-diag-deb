@@ -21,14 +21,18 @@
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"menu"];
-    if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"menu"];
+    if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"menu"];
     NSString *name=self.names[path.row]; cell.textLabel.text=name;
     cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     cell.textLabel.adjustsFontForContentSizeCategory=YES; cell.textLabel.numberOfLines=0;
     NSArray *hidden=[DDPreferences() stringArrayForKey:[self.scope stringByAppendingString:@"Hidden"]];
     BOOL visible=![hidden containsObject:name] || [name containsString:@"设置"];
     cell.accessoryType=visible?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;
-    cell.accessibilityValue=visible?@"显示":@"隐藏";
+    cell.detailTextLabel.text=visible?@"显示":@"已隐藏";
+    cell.detailTextLabel.textColor=[UIColor secondaryLabelColor];
+    cell.detailTextLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    cell.detailTextLabel.adjustsFontForContentSizeCategory=YES;
+    cell.accessibilityValue=visible?@"显示":@"已隐藏";
     cell.accessibilityTraits=UIAccessibilityTraitButton | (visible?UIAccessibilityTraitSelected:0);
     __weak DDMenuController *weakSelf=self;
     UIAccessibilityCustomAction *up=[[UIAccessibilityCustomAction alloc] initWithName:@"上移" actionHandler:^BOOL(UIAccessibilityCustomAction *action) { return [weakSelf moveName:name direction:-1]; }];

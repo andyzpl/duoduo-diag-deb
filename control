@@ -1,6 +1,6 @@
 Package: com.yg.duoduodiag
 Name: DuoduoDiag
-Version: 0.1.0~dev4
+Version: 0.1.0~dev5
 Architecture: iphoneos-arm
 Description: Embedded settings, search sorting, existing plaintext search fields and diagnostic sharing for com.aimi.store. Development build; device acceptance pending.
 Maintainer: YG
