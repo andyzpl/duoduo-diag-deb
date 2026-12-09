@@ -69,25 +69,33 @@ static NSArray *DDSorted(NSArray *items) {
 
 static BOOL DDMarketingPopupModel(id model) {
     if(!DDEnabled(@"hideAds") || !model) return NO;
+    // Only the host's explicit home-promo marker is suppressible. Do not
+    // infer from image URLs/keys: operational pages can carry those fields.
     NSString *name=NSStringFromClass([model class]);
-    if([name isEqualToString:@"AMYZActivitiesResponseModel"]) return YES;
+    if(![name isEqualToString:@"AMYZCommonPopupModel"]) return NO;
     id home=DDValue(model,@"isHomePopup");
-    if([home respondsToSelector:@selector(boolValue)] && [home boolValue]) return YES;
-    id type=DDValue(model,@"popupType");
-    // Native success/onboarding dialogs use type 50; keep those functional.
-    if([type respondsToSelector:@selector(integerValue)] && [type integerValue]==50) return NO;
-    NSString *pic=DDString(DDValue(model,@"popupImgUrl"));
-    NSString *lego=DDString(DDValue(model,@"legoUrl"));
-    return pic.length>0 || lego.length>0;
+    return [home respondsToSelector:@selector(boolValue)] && [home boolValue];
+}
+static id DDFilteredPopupResponse(id response) {
+    if(!DDEnabled(@"hideAds") || !response) return response;
+    NSArray *list=DDValue(response,@"popupList");
+    if(![list isKindOfClass:[NSArray class]]) return response;
+    NSMutableArray *keep=[NSMutableArray arrayWithCapacity:list.count];
+    for(id item in list) if(!DDMarketingPopupModel(item)) [keep addObject:item];
+    @try { [response setValue:keep forKey:@"popupList"]; } @catch(NSException *e) {}
+    return response;
 }
 
-%hook AMYZActivitiesResponseModel
-- (BOOL)needShow { if(DDEnabled(@"hideAds")) return NO; return %orig; }
-%end
+// Activity responses are also used by operational pages; leave them intact.
 
 %hook AMYZPopupManager
-- (void)tryShowPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
-- (void)tryShowCommonPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
+- (void)tryShowPopup:(id)model { %orig(DDFilteredPopupResponse(model)); }
+- (void)tryShowCommonPopup:(id)model {
+    id filtered=DDFilteredPopupResponse(model);
+    NSArray *list=DDValue(filtered,@"popupList");
+    if(DDEnabled(@"hideAds") && [list isKindOfClass:[NSArray class]] && list.count==0) return;
+    %orig(filtered);
+}
 - (void)showLegoPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
 - (void)showLegoPopup:(id)model loadType:(NSInteger)loadType { if(DDMarketingPopupModel(model)) return; %orig; }
 - (void)showPicPopup:(id)model { if(DDMarketingPopupModel(model)) return; %orig; }
