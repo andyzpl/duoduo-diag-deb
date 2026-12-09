@@ -86,7 +86,15 @@ static id DDFilteredPopupResponse(id response) {
     return response;
 }
 
-// Activity responses are also used by operational pages; leave them intact.
+%hook AMYZActivitiesResponseModel
+- (BOOL)needShow {
+    // The operations-data response can use this model too. Only suppress the
+    // concrete full-screen activity variant carrying a popup image.
+    NSString *popup=DDString(DDValue(self,@"popupImgUrl"));
+    if(DDEnabled(@"hideAds") && popup.length>0) return NO;
+    return %orig;
+}
+%end
 
 %hook AMYZPopupManager
 - (void)tryShowPopup:(id)model { %orig(DDFilteredPopupResponse(model)); }
